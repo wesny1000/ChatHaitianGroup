@@ -1,0 +1,527 @@
+<!DOCTYPE html><html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chat Grupal</title>  <!-- Fuentes -->  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@400;600&display=swap" rel="stylesheet" />  <!-- Iconos -->  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />  <!-- Ably -->  <script src="https://cdn.ably.com/lib/ably.min-1.js"></script>  <style>
+    :root {
+      --bg: #0b141a;
+      --panel: #111b21;
+      --panel-2: #1f2c2c;
+      --accent: #128c7e;
+      --accent-2: #075e54;
+      --txt: #e9edef;
+      --muted: #aebac1;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px;
+      min-height: 100vh;
+      font-family: 'Poppins', system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      color: var(--txt);
+      background: linear-gradient(135deg, var(--accent-2), var(--accent));
+      display: flex; align-items: center; justify-content: center;
+    }
+    .app { width: 100%; max-width: 480px; height: 90vh; background: var(--panel); border-radius: 18px; overflow: hidden; display: grid; grid-template-rows: auto 1fr auto; box-shadow: 0 10px 30px #0006; }
+
+    /* Header */
+    .header { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--accent-2); }
+    .avatar { width: 44px; height: 44px; border-radius: 50%; background: #173d3a; display: grid; place-items: center; font-weight: 700; overflow: hidden; background-size: cover; background-position: center; }
+    .title { display: flex; flex-direction: column; }
+    #groupName { font-family: 'Dancing Script', cursive; font-size: 22px; font-weight: 600; line-height: 1; }
+    #statusText { color: #d6f1ee; font-size: 12px; }
+    .h-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+    .icon-btn { background: transparent; border: 0; color: white; font-size: 18px; cursor: pointer; padding: 8px; border-radius: 10px; }
+    .icon-btn:hover { background: #ffffff22; }
+
+    /* Chat */
+    .chat { background: var(--bg); overflow-y: auto; padding: 12px; }
+    .msg { max-width: 75%; padding: 8px 12px; margin: 6px 0; border-radius: 12px; font-size: 14px; white-space: pre-wrap; }
+    .msg.sent { margin-left: auto; background: #005c4b; }
+    .msg.recv { background: #1f2c34; }
+    .msg small { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
+
+    /* Footer */
+    .footer { background: var(--panel-2); display: flex; gap: 8px; padding: 10px; }
+    .input { flex: 1; padding: 10px 12px; border-radius: 12px; border: 1px solid #274446; background: #0e171a; color: var(--txt); }
+    .send { padding: 10px 14px; border-radius: 12px; background: var(--accent); border: 0; color: white; cursor: pointer; font-weight: 600; }
+
+    /* Modals */
+    .modal { position: fixed; inset: 0; background: #0007; display: none; align-items: center; justify-content: center; padding: 16px; }
+    .card { width: 100%; max-width: 440px; background: var(--panel-2); border-radius: 16px; padding: 16px; }
+    .row { display: flex; gap: 10px; align-items: center; }
+    .g { display: grid; gap: 10px; }
+    .btn { padding: 10px 12px; border-radius: 12px; border: 0; cursor: pointer; font-weight: 600; }
+    .btn.primary { background: var(--accent); color: white; }
+    .btn.ghost { background: transparent; color: white; border: 1px solid #2b4; }
+    .btn.danger { background: var(--danger); color: white; }
+    .btn.flat { background: #223335; color: white; }
+
+    .profile-avatar { width: 110px; height: 110px; border-radius: 50%; background: #203233; margin: 0 auto; position: relative; overflow: hidden; background-size: cover; background-position: center; display: grid; place-items: center; font-weight: 700; }
+    .change-avatar { position: absolute; bottom: 0; inset-inline: 0; text-align: center; font-size: 12px; background: #0007; padding: 4px; cursor: pointer; }
+
+    /* Contacts */
+    .contact { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; background: #0f191d; margin-bottom: 8px; cursor: pointer; }
+    .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #123; color: #bfe; }
+    .chip { font-size: 10px; padding: 2px 6px; border-radius: 999px; background: #203d3a; color: #d6f1ee; margin-left: 6px; }
+
+    /* Toast */
+    .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #000a; color: white; padding: 8px 14px; border-radius: 999px; display: none; }
+
+    /* Hidden */
+    .hide { display: none !important; }
+  </style></head>
+<body>
+  <div class="app">
+    <!-- Header -->
+    <div class="header">
+      <div class="avatar" id="userAvatar">U</div>
+      <div class="title">
+        <div id="groupName">Familia y Amigos</div>
+        <small id="statusText">Conectando…</small>
+      </div>
+      <div class="h-actions">
+        <button class="icon-btn" id="contactsBtn" title="Contactos"><i class="fa-solid fa-user-group"></i></button>
+        <button class="icon-btn" id="editGroupBtn" title="Editar grupo"><i class="fa-solid fa-pen-to-square"></i></button>
+        <button class="icon-btn" id="profileBtn" title="Mi perfil"><i class="fa-solid fa-gear"></i></button>
+      </div>
+    </div><!-- Chat -->
+<div class="chat" id="chatBody"></div>
+
+<!-- Footer -->
+<div class="footer">
+  <input class="input" id="messageInput" placeholder="Escribe un mensaje…" />
+  <button class="send" id="sendBtn"><i class="fa-solid fa-paper-plane"></i></button>
+</div>
+
+  </div>  <!-- ======= Modals ======= -->  <!-- Perfil propio -->  <div class="modal" id="profileModal">
+    <div class="card g">
+      <div class="profile-avatar" id="profileAvatar">
+        <span id="profileInitial">U</span>
+        <div class="change-avatar" id="changeAvatarBtn">Cambiar foto</div>
+        <input type="file" accept="image/*" id="profileImageInput" class="hide" />
+      </div>
+      <input class="input" id="nameInput" placeholder="Tu nombre" />
+      <textarea class="input" id="descInput" rows="3" placeholder="Tu descripción"></textarea>
+      <div class="row">
+        <button class="btn primary" id="saveProfileBtn">Guardar</button>
+        <button class="btn flat" id="closeProfileBtn">Cerrar</button>
+      </div>
+      <div class="row" id="firstAdminRow">
+        <button class="btn ghost" id="firstAdminBtn">👑 Ser Admin Principal</button>
+        <span class="badge" id="adminStatusBadge" style="margin-left:auto;">No admin</span>
+      </div>
+    </div>
+  </div>  <!-- Ver perfil de usuario -->  <div class="modal" id="userProfileModal">
+    <div class="card g">
+      <div class="profile-avatar" id="viewProfileAvatar"></div>
+      <div class="g" style="text-align:center;">
+        <strong id="viewProfileName">Usuario</strong>
+        <small id="viewProfileDesc" style="color: var(--muted);">Sin descripción</small>
+      </div>
+      <div class="row" id="userProfileActions"></div>
+      <button class="btn flat" id="closeUserProfileBtn">Cerrar</button>
+    </div>
+  </div>  <!-- Contactos -->  <div class="modal" id="contactsModal">
+    <div class="card g">
+      <div class="row" style="justify-content:space-between;">
+        <strong>Contactos</strong>
+        <span class="badge" id="contactsCount">0</span>
+      </div>
+      <div id="contactsList"></div>
+      <button class="btn flat" id="closeContactsBtn">Cerrar</button>
+    </div>
+  </div>  <!-- Editar grupo -->  <div class="modal" id="groupModal">
+    <div class="card g">
+      <strong>Configuración del grupo</strong>
+      <input class="input" id="groupNameInput" placeholder="Nombre del grupo" />
+      <div class="row">
+        <button class="btn primary" id="saveGroupBtn">Guardar</button>
+        <button class="btn flat" id="closeGroupBtn">Cerrar</button>
+      </div>
+    </div>
+  </div>  <div class="toast" id="toast"></div>  <script>
+    // ====== CONFIG ======
+    const ABLY_KEY = "TU_ABLY_API_KEY"; // <— NO lo quito
+    const GROUP_CHANNEL = "whatsapp-group-chat";
+
+    // Cloudinary (NO lo quito). Si quieres que suba a Cloudinary, completa los 2 campos.
+    const CLOUDINARY_CLOUD = "TU_CLOUD_NAME"; // p. ej. "dx123abc"
+    const CLOUDINARY_UNSIGNED_PRESET = "TU_UPLOAD_PRESET"; // p. ej. "unsigned_avatar"
+
+    // ====== ESTADO ======
+    const me = {
+      id: localStorage.getItem('chat_uid') || `user-${Date.now()}`,
+      name: localStorage.getItem('chat_name') || 'Usuario',
+      avatar: localStorage.getItem('chat_avatar') || '',
+      description: localStorage.getItem('chat_desc') || '',
+      isAdmin: JSON.parse(localStorage.getItem('chat_is_admin') || 'false'),
+      isMainAdmin: JSON.parse(localStorage.getItem('chat_is_main_admin') || 'false'),
+      contacts: JSON.parse(localStorage.getItem('user_contacts') || '{}'), // {id: {...}}
+      blocked: JSON.parse(localStorage.getItem('blocked_contacts') || '{}') // {id: true}
+    };
+
+    const group = {
+      name: localStorage.getItem('group_name') || 'Familia y Amigos',
+      mainAdmin: localStorage.getItem('main_admin') || null,
+      members: {}
+    };
+
+    let ably, channel;
+
+    // ====== UI INIT ======
+    const $ = (sel) => document.querySelector(sel);
+    const chatBody = $('#chatBody');
+
+    function initUI() {
+      // Group name & header
+      $('#groupName').textContent = group.name;
+      renderMyAvatar();
+
+      // Clicks
+      $('#profileBtn').onclick = () => openProfile();
+      $('#editGroupBtn').onclick = () => openGroup();
+      $('#contactsBtn').onclick = () => openContacts();
+      $('#sendBtn').onclick = sendMessage;
+      $('#messageInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') sendMessage(); });
+
+      // Profile modal
+      $('#closeProfileBtn').onclick = () => closeModal('#profileModal');
+      $('#saveProfileBtn').onclick = saveProfile;
+      $('#changeAvatarBtn').onclick = ()=> $('#profileImageInput').click();
+      $('#profileImageInput').addEventListener('change', handleAvatarUpload);
+
+      // First admin controls
+      $('#firstAdminBtn').onclick = claimFirstAdmin;
+
+      // User profile modal
+      $('#closeUserProfileBtn').onclick = () => closeModal('#userProfileModal');
+
+      // Contacts modal
+      $('#closeContactsBtn').onclick = () => closeModal('#contactsModal');
+
+      // Group modal
+      $('#closeGroupBtn').onclick = () => closeModal('#groupModal');
+      $('#saveGroupBtn').onclick = saveGroup;
+
+      // First admin row visibility
+      updateAdminBadges();
+    }
+
+    // ====== HELPERS ======
+    function toast(msg){ const t=$('#toast'); t.textContent=msg; t.style.display='block'; setTimeout(()=>t.style.display='none',1800); }
+    function openModal(id){ $(id).style.display = 'flex'; }
+    function closeModal(id){ $(id).style.display = 'none'; }
+
+    function renderMyAvatar(){
+      const ua = $('#userAvatar');
+      const pa = $('#profileAvatar');
+      const pi = $('#profileInitial');
+      if(me.avatar){
+        ua.style.backgroundImage = `url(${me.avatar})`; ua.textContent = '';
+        pa.style.backgroundImage = `url(${me.avatar})`; pi.textContent = '';
+      } else {
+        ua.style.backgroundImage = ''; ua.textContent = (me.name||'U').charAt(0).toUpperCase();
+        pa.style.backgroundImage = ''; pi.textContent = (me.name||'U').charAt(0).toUpperCase();
+      }
+      $('#nameInput').value = me.name;
+      $('#descInput').value = me.description;
+    }
+
+    function updateAdminBadges(){
+      const row = $('#firstAdminRow');
+      const badge = $('#adminStatusBadge');
+      // If a main admin exists, hide claim button for others
+      if(group.mainAdmin){ row.classList.add('hide'); }
+      else { row.classList.remove('hide'); }
+
+      if(me.isMainAdmin) badge.textContent = 'Admin Principal';
+      else if(me.isAdmin) badge.textContent = 'Admin';
+      else badge.textContent = 'No admin';
+    }
+
+    // ====== PROFILE (own) ======
+    function openProfile(){ renderMyAvatar(); openModal('#profileModal'); }
+
+    async function handleAvatarUpload(e){
+      const file = e.target.files?.[0];
+      if(!file) return;
+
+      try {
+        // 1) Always store locally (Base64), quick preview & persist
+        const base64 = await fileToBase64(file);
+        me.avatar = base64;
+        localStorage.setItem('chat_avatar', me.avatar);
+        renderMyAvatar();
+
+        // 2) If Cloudinary config present, upload too, and switch to secure URL
+        if(CLOUDINARY_CLOUD && CLOUDINARY_UNSIGNED_PRESET && CLOUDINARY_CLOUD !== 'TU_CLOUD_NAME' && CLOUDINARY_UNSIGNED_PRESET !== 'TU_UPLOAD_PRESET'){
+          const form = new FormData();
+          form.append('file', file);
+          form.append('upload_preset', CLOUDINARY_UNSIGNED_PRESET);
+          const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD}/image/upload`, { method: 'POST', body: form });
+          const data = await res.json();
+          if(data.secure_url){
+            me.avatar = data.secure_url;
+            localStorage.setItem('chat_avatar', me.avatar);
+            renderMyAvatar();
+          }
+        }
+
+        // Broadcast update
+        if(channel){ channel.publish('user-event', { type:'update', userId: me.id, user: publicUser(me) }); }
+        toast('Foto actualizada');
+      } catch(err){ console.error(err); toast('No se pudo actualizar la foto'); }
+    }
+
+    function fileToBase64(file){
+      return new Promise((resolve,reject)=>{
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function saveProfile(){
+      me.name = $('#nameInput').value.trim() || me.name;
+      me.description = $('#descInput').value.trim();
+      localStorage.setItem('chat_name', me.name);
+      localStorage.setItem('chat_desc', me.description);
+      renderMyAvatar();
+      if(channel){ channel.publish('user-event', { type:'update', userId: me.id, user: publicUser(me) }); }
+      toast('Perfil guardado');
+      closeModal('#profileModal');
+    }
+
+    // ====== GROUP (name) ======
+    function openGroup(){ $('#groupNameInput').value = group.name; openModal('#groupModal'); }
+    function saveGroup(){
+      const val = $('#groupNameInput').value.trim();
+      if(!val) return toast('Escribe un nombre');
+      group.name = val;
+      localStorage.setItem('group_name', group.name);
+      $('#groupName').textContent = group.name;
+      if(channel){ channel.publish('group-event', { type:'rename', name: group.name }); }
+      closeModal('#groupModal');
+    }
+
+    // ====== CONTACTS ======
+    function openContacts(){ renderContacts(); openModal('#contactsModal'); }
+
+    function renderContacts(){
+      const list = $('#contactsList'); list.innerHTML = '';
+      const contactsArr = Object.values(me.contacts);
+      $('#contactsCount').textContent = String(contactsArr.length);
+      if(contactsArr.length === 0){ list.innerHTML = '<small style="color:var(--muted)">Aún no tienes contactos</small>'; return; }
+
+      contactsArr.forEach(c => {
+        const div = document.createElement('div');
+        div.className = 'contact';
+
+        const av = document.createElement('div');
+        av.className = 'avatar';
+        if(c.avatar){ av.style.backgroundImage = `url(${c.avatar})`; }
+        else { av.textContent = (c.name||'U').charAt(0).toUpperCase(); }
+
+        const meta = document.createElement('div');
+        const name = document.createElement('div');
+        name.innerHTML = `<strong>${escapeHTML(c.name||'Usuario')}</strong>`;
+        const small = document.createElement('small');
+        const online = Boolean(group.members[c.id]);
+        small.style.color = 'var(--muted)';
+        small.textContent = `${online? 'en línea' : 'offline'}`;
+        if(c.description){
+          const d = document.createElement('span'); d.className='chip'; d.textContent='bio'; small.appendChild(document.createTextNode(' ')); small.appendChild(d);
+        }
+        meta.appendChild(name); meta.appendChild(small);
+
+        const actions = document.createElement('div');
+        const btnMore = document.createElement('button'); btnMore.className='btn flat'; btnMore.innerHTML='<i class="fa-solid fa-ellipsis"></i>';
+        actions.appendChild(btnMore);
+
+        div.appendChild(av); div.appendChild(meta); div.appendChild(actions);
+        list.appendChild(div);
+
+        // Click abre perfil
+        div.addEventListener('click', (e)=>{
+          if(e.target.closest('button')) return; // si tocó acciones, no abrir perfil
+          openUserProfile(c);
+        });
+
+        // Menú simple de acciones
+        btnMore.addEventListener('click', ()=> showContactActions(c));
+      });
+    }
+
+    function showContactActions(c){
+      const row = $('#userProfileActions');
+      row.innerHTML = '';
+
+      // Bloquear / Desbloquear
+      const blk = document.createElement('button'); blk.className='btn flat';
+      blk.textContent = me.blocked[c.id] ? 'Desbloquear' : 'Bloquear';
+      blk.onclick = () => { toggleBlock(c.id); closeModal('#userProfileModal'); toast(me.blocked[c.id]? 'Contacto bloqueado' : 'Contacto desbloqueado'); };
+      row.appendChild(blk);
+
+      // Eliminar contacto
+      const del = document.createElement('button'); del.className='btn danger'; del.textContent='Eliminar';
+      del.onclick = () => { deleteContact(c.id); closeModal('#userProfileModal'); toast('Contacto eliminado'); };
+      row.appendChild(del);
+
+      // Hacer admin (solo admins)
+      if(me.isAdmin || me.isMainAdmin){
+        const adm = document.createElement('button'); adm.className='btn primary';
+        adm.textContent = c.isAdmin ? 'Quitar admin' : 'Hacer admin';
+        adm.onclick = () => { setAdmin(c.id, !c.isAdmin); closeModal('#userProfileModal'); };
+        row.appendChild(adm);
+      }
+
+      openUserProfile(c); // abre/actualiza el modal
+    }
+
+    function openUserProfile(u){
+      const av = $('#viewProfileAvatar');
+      const nm = $('#viewProfileName');
+      const ds = $('#viewProfileDesc');
+      av.style.backgroundImage = u.avatar ? `url(${u.avatar})` : '';
+      av.textContent = u.avatar ? '' : (u.name||'U').charAt(0).toUpperCase();
+      nm.textContent = u.name || 'Usuario';
+      ds.textContent = u.description || 'Sin descripción';
+      openModal('#userProfileModal');
+    }
+
+    function saveContact(u){
+      if(!u || u.id === me.id) return;
+      me.contacts[u.id] = { id: u.id, name: u.name, avatar: u.avatar || '', description: u.description || '', isAdmin: !!u.isAdmin };
+      localStorage.setItem('user_contacts', JSON.stringify(me.contacts));
+      renderContacts();
+    }
+
+    function deleteContact(id){ delete me.contacts[id]; localStorage.setItem('user_contacts', JSON.stringify(me.contacts)); renderContacts(); }
+    function toggleBlock(id){
+      me.blocked[id] = !me.blocked[id];
+      localStorage.setItem('blocked_contacts', JSON.stringify(me.blocked));
+      renderContacts();
+    }
+    function setAdmin(id, flag){
+      // Solo el Main Admin fija/quita admin a otros
+      if(!me.isMainAdmin) { toast('Solo el Admin Principal puede cambiar admins'); return; }
+      if(channel){ channel.publish('admin-event', { type:'set-admin', userId: id, flag }); }
+    }
+
+    // ====== FIRST ADMIN ======
+    function claimFirstAdmin(){
+      if(group.mainAdmin){ toast('Ya existe Admin Principal'); return; }
+      me.isAdmin = true; me.isMainAdmin = true; group.mainAdmin = me.id;
+      localStorage.setItem('chat_is_admin', 'true');
+      localStorage.setItem('chat_is_main_admin', 'true');
+      localStorage.setItem('main_admin', me.id);
+      updateAdminBadges();
+      if(channel){ channel.publish('admin-event', { type:'main-admin', userId: me.id }); }
+      toast('Ahora eres Admin Principal');
+    }
+
+    // ====== CHAT ======
+    function sendMessage(){
+      const text = $('#messageInput').value.trim(); if(!text) return;
+      const msg = { id: `m-${Date.now()}`, text, senderId: me.id, senderName: me.name, t: Date.now() };
+      $('#messageInput').value = '';
+      addMessage(msg, true);
+      if(channel){ channel.publish('group-message', msg); }
+    }
+
+    function addMessage(m, mine){
+      // Si está bloqueado, no mostrar (solo para recibidos)
+      if(!mine && me.blocked[m.senderId]) return;
+      const div = document.createElement('div');
+      div.className = `msg ${mine? 'sent':'recv'}`;
+      div.innerHTML = `<strong>${escapeHTML(m.senderName)}</strong>\n${escapeHTML(m.text)}<small>${new Date(m.t).toLocaleTimeString()}</small>`;
+      chatBody.appendChild(div);
+      chatBody.scrollTop = chatBody.scrollHeight;
+    }
+
+    // ====== REALTIME (ABLY) ======
+    function connect(){
+      try {
+        ably = new Ably.Realtime(ABLY_KEY);
+        ably.connection.on('connected', ()=>{ $('#statusText').textContent = 'Conectado'; });
+        ably.connection.on('failed', ()=>{ $('#statusText').textContent = 'Fallo de conexión'; });
+        ably.connection.on('disconnected', ()=>{ $('#statusText').textContent = 'Desconectado'; });
+
+        channel = ably.channels.get(GROUP_CHANNEL);
+
+        // Mensajes
+        channel.subscribe('group-message', (msg)=>{
+          const m = msg.data; if(m.senderId === me.id) return; addMessage(m, false);
+        });
+
+        // Eventos de usuario (join/update)
+        channel.subscribe('user-event', (msg)=>{
+          const ev = msg.data; const u = ev.user; if(!u) return;
+          if(ev.type === 'join'){
+            group.members[u.id] = u; // en línea
+            saveContact(u); // 👉 Auto a contactos
+            renderContacts();
+            toast(`${u.name||'Usuario'} se unió`);
+          }
+          if(ev.type === 'update'){
+            group.members[u.id] = u; // refrescar datos
+            // reflejar admin si viene
+            if(me.contacts[u.id]){ me.contacts[u.id].name = u.name; me.contacts[u.id].avatar = u.avatar; me.contacts[u.id].description = u.description; localStorage.setItem('user_contacts', JSON.stringify(me.contacts)); }
+            renderContacts();
+          }
+        });
+
+        // Eventos de admin
+        channel.subscribe('admin-event', (msg)=>{
+          const ev = msg.data;
+          if(ev.type === 'main-admin'){
+            group.mainAdmin = ev.userId;
+            localStorage.setItem('main_admin', group.mainAdmin);
+            if(me.id === ev.userId){ me.isAdmin = true; me.isMainAdmin = true; localStorage.setItem('chat_is_admin','true'); localStorage.setItem('chat_is_main_admin','true'); }
+            updateAdminBadges();
+          }
+          if(ev.type === 'set-admin'){
+            const uid = ev.userId; const flag = !!ev.flag;
+            if(uid === me.id){ me.isAdmin = flag || me.isMainAdmin; localStorage.setItem('chat_is_admin', JSON.stringify(me.isAdmin)); updateAdminBadges(); }
+            // actualizar en contactos
+            if(me.contacts[uid]){ me.contacts[uid].isAdmin = flag; localStorage.setItem('user_contacts', JSON.stringify(me.contacts)); renderContacts(); }
+          }
+          if(ev.type === 'rename'){
+            group.name = ev.name; localStorage.setItem('group_name', group.name); $('#groupName').textContent = group.name;
+          }
+        });
+
+        // JOIN propio
+        channel.attach(()=>{
+          group.members[me.id] = publicUser(me);
+          channel.publish('user-event', { type:'join', userId: me.id, user: publicUser(me) });
+        });
+      } catch(e){ console.error(e); toast('Error conectando con Ably'); }
+    }
+
+    function publicUser(u){
+      return { id: u.id, name: u.name, avatar: u.avatar || '', description: u.description || '', isAdmin: u.isAdmin, isMainAdmin: u.isMainAdmin };
+    }
+
+    // ====== UTILS ======
+    function escapeHTML(str){
+      return String(str||'').replace(/[&<>"']/g, s=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;' }[s]));
+    }
+
+    // ====== BOOT ======
+    (function boot(){
+      // persist id
+      localStorage.setItem('chat_uid', me.id);
+      // cargar estado admin principal si fue guardado
+      if(group.mainAdmin){
+        if(group.mainAdmin === me.id){ me.isAdmin = true; me.isMainAdmin = true; localStorage.setItem('chat_is_admin','true'); localStorage.setItem('chat_is_main_admin','true'); }
+      }
+      // pintar UI y conectar
+      initUI();
+      connect();
+    })();
+  </script></body>
+</html>
